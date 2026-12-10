@@ -3,13 +3,61 @@ package com.artem.podhody.domain.model
 import androidx.compose.runtime.Immutable
 
 @Immutable
+data class SetSegment(
+    val weightKg: Double?,
+    val reps: Int
+)
+
+@Immutable
 data class SetData(
     val id: Long = 0,
     val order: Int = 0,
     val weightKg: Double?,
     val reps: Int,
-    val isWarmup: Boolean = false
-)
+    val isWarmup: Boolean = false,
+    val extraSegments: List<SetSegment> = emptyList()
+) {
+    val allSegments: List<SetSegment>
+        get() = if (extraSegments.isEmpty()) {
+            listOf(SetSegment(weightKg, reps))
+        } else {
+            buildList(1 + extraSegments.size) {
+                add(SetSegment(weightKg, reps))
+                addAll(extraSegments)
+            }
+        }
+
+    val isDynamic: Boolean
+        get() = extraSegments.isNotEmpty()
+
+    val totalReps: Int
+        get() = reps + extraSegments.sumOf { it.reps }
+
+    val maxWeightKg: Double?
+        get() {
+            var maxW: Double? = null
+            val primary = weightKg
+            if (primary != null && primary > 0.0) {
+                maxW = primary
+            }
+            for (seg in extraSegments) {
+                val w = seg.weightKg
+                if (w != null && w > 0.0 && (maxW == null || w > maxW)) {
+                    maxW = w
+                }
+            }
+            return maxW
+        }
+
+    val volume: Double
+        get() {
+            var total = (weightKg ?: 0.0) * reps
+            for (seg in extraSegments) {
+                total += (seg.weightKg ?: 0.0) * seg.reps
+            }
+            return total
+        }
+}
 
 enum class ProgressTrend {
     UP,
@@ -27,6 +75,7 @@ data class SetDelta(
     val previous: SetData?,
     val weightDelta: Double?,
     val repsDelta: Int?,
+    val volumeDelta: Double? = null,
     val trend: ProgressTrend
 )
 

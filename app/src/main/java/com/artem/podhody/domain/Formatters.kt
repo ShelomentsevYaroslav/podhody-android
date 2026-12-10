@@ -87,11 +87,28 @@ object Formatters {
     }
 
     fun formatSetShort(set: SetData): String {
-        val w = set.weightKg
-        return if (w != null && w > 0.0) {
-            "${formatWeight(w)}×${set.reps}"
+        if (!set.isDynamic) {
+            val w = set.weightKg
+            return if (w != null && w > 0.0) {
+                "${formatWeight(w)}×${set.reps}"
+            } else {
+                "${set.reps} повт"
+            }
+        }
+
+        val segments = set.allSegments
+        val allBodyweight = segments.all { (it.weightKg ?: 0.0) <= 0.0 }
+        return if (allBodyweight) {
+            "${segments.joinToString(" + ") { it.reps.toString() }} повт"
         } else {
-            "${set.reps} повт"
+            segments.joinToString(" + ") { seg ->
+                val w = seg.weightKg
+                if (w != null && w > 0.0) {
+                    "${formatWeight(w)}×${seg.reps}"
+                } else {
+                    "б/в×${seg.reps}"
+                }
+            }
         }
     }
 

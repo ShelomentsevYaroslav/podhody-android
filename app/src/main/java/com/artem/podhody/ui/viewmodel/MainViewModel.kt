@@ -12,10 +12,12 @@ import com.artem.podhody.data.prefs.UserPreferences
 import com.artem.podhody.data.repository.WorkoutRepository
 import com.artem.podhody.domain.ExerciseComparisonCalculator
 import com.artem.podhody.domain.Formatters
+import com.artem.podhody.domain.SetSegmentCodec
 import com.artem.podhody.domain.model.BlockComparisonSummary
 import com.artem.podhody.domain.model.ExerciseComparison
 import com.artem.podhody.domain.model.ExerciseHistoryPoint
 import com.artem.podhody.domain.model.SetData
+import com.artem.podhody.domain.model.SetSegment
 import com.artem.podhody.domain.model.WeekComparisonSummary
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +42,8 @@ import kotlinx.coroutines.launch
 data class SetChipModel(
     val set: SetData,
     val label: String,
-    val isWarmup: Boolean
+    val isWarmup: Boolean,
+    val isDynamic: Boolean
 )
 
 @Immutable
@@ -231,7 +234,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         order = s.setOrder,
                         weightKg = s.weightKg,
                         reps = s.reps,
-                        isWarmup = s.isWarmup
+                        isWarmup = s.isWarmup,
+                        extraSegments = SetSegmentCodec.decode(s.extraSegments)
                     )
                 }
                 blockWorkingSetCount += currentSets.count { !it.isWarmup && it.reps > 0 }
@@ -249,7 +253,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         workingNum += 1
                         "$workingNum: ${Formatters.formatSetShort(set)}"
                     }
-                    SetChipModel(set = set, label = label, isWarmup = set.isWarmup)
+                    SetChipModel(
+                        set = set,
+                        label = label,
+                        isWarmup = set.isWarmup,
+                        isDynamic = set.isDynamic
+                    )
                 }
 
                 val previousSetsText = if (comparison.previousWorkingSets.isNotEmpty()) {
@@ -368,7 +377,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         order = r.setOrder,
                         weightKg = r.weightKg,
                         reps = r.reps,
-                        isWarmup = r.isWarmup
+                        isWarmup = r.isWarmup,
+                        extraSegments = SetSegmentCodec.decode(r.extraSegments)
                     )
                 }
         }
@@ -460,15 +470,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addSet(exerciseId: Long, weightKg: Double?, reps: Int, isWarmup: Boolean) {
+    fun addSet(
+        exerciseId: Long,
+        weightKg: Double?,
+        reps: Int,
+        isWarmup: Boolean,
+        extraSegments: List<SetSegment> = emptyList()
+    ) {
         viewModelScope.launch {
-            repository.addSet(exerciseId, weightKg, reps, isWarmup)
+            repository.addSet(exerciseId, weightKg, reps, isWarmup, extraSegments)
         }
     }
 
-    fun updateSet(setId: Long, weightKg: Double?, reps: Int, isWarmup: Boolean) {
+    fun updateSet(
+        setId: Long,
+        weightKg: Double?,
+        reps: Int,
+        isWarmup: Boolean,
+        extraSegments: List<SetSegment> = emptyList()
+    ) {
         viewModelScope.launch {
-            repository.updateSet(setId, weightKg, reps, isWarmup)
+            repository.updateSet(setId, weightKg, reps, isWarmup, extraSegments)
         }
     }
 
@@ -512,16 +534,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 order = r.setOrder,
                                 weightKg = r.weightKg,
                                 reps = r.reps,
-                                isWarmup = r.isWarmup
+                                isWarmup = r.isWarmup,
+                                extraSegments = SetSegmentCodec.decode(r.extraSegments)
                             )
                         }
                     val working = allSets.filter { !it.isWarmup && it.reps > 0 }
                     val warmup = allSets.filter { it.isWarmup }
-                    val isBodyweight = working.isNotEmpty() && working.all { (it.weightKg ?: 0.0) <= 0.0 }
-                    val maxWeight = working.mapNotNull { it.weightKg }.filter { it > 0.0 }.maxOrNull()
-                    val totalVolume = working.sumOf { (it.weightKg ?: 0.0) * it.reps }
-                    val totalReps = working.sumOf { it.reps }
-                    val bestReps = working.maxOfOrNull { it.reps } ?: 0
+                    val isBodyweight = working.isNotEmpty() && working.all { it.maxWeightKg == null }
+                    val maxWeight = working.mapNotNull { it.maxWeightKg }.maxOrNull()
+                    val totalVolume = working.sumOf { it.volume }
+                    val totalReps = working.sumOf { it.totalReps }
+                    val bestReps = working.maxOfOrNull { it.totalReps } ?: 0
 
                     ExerciseHistoryPoint(
                         weekId = first.weekId,

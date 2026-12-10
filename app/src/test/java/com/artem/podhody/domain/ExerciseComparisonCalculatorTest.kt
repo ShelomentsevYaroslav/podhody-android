@@ -2,6 +2,7 @@ package com.artem.podhody.domain
 
 import com.artem.podhody.domain.model.ProgressTrend
 import com.artem.podhody.domain.model.SetData
+import com.artem.podhody.domain.model.SetSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -178,6 +179,71 @@ class ExerciseComparisonCalculatorTest {
     fun `formatShortDate formats millis into non-empty Russian date`() {
         val formatted = Formatters.formatShortDate(1733904000000L)
         assertTrue(formatted.isNotBlank())
+    }
+
+    @Test
+    fun `dynamic drop set formats weighted mixed and bodyweight stages`() {
+        val weighted = SetData(
+            weightKg = 50.0,
+            reps = 8,
+            extraSegments = listOf(SetSegment(45.0, 2))
+        )
+        assertEquals("50×8 + 45×2", Formatters.formatSetShort(weighted))
+        assertEquals(490.0, weighted.volume, 0.01)
+        assertEquals(10, weighted.totalReps)
+        assertEquals(50.0, weighted.maxWeightKg!!, 0.01)
+
+        val mixedDrop = SetData(
+            weightKg = 10.0,
+            reps = 8,
+            extraSegments = listOf(SetSegment(null, 4))
+        )
+        assertEquals("10×8 + б/в×4", Formatters.formatSetShort(mixedDrop))
+
+        val bwDrop = SetData(
+            weightKg = null,
+            reps = 8,
+            extraSegments = listOf(SetSegment(null, 4))
+        )
+        assertEquals("8 + 4 повт", Formatters.formatSetShort(bwDrop))
+    }
+
+    @Test
+    fun `dynamic drop sets compare tonnage and max weight accurately`() {
+        val prev = listOf(
+            SetData(weightKg = 50.0, reps = 8, extraSegments = listOf(SetSegment(45.0, 2))) // 490
+        )
+        val curUp = listOf(
+            SetData(weightKg = 50.0, reps = 9, extraSegments = listOf(SetSegment(45.0, 3))) // 585
+        )
+        val upResult = ExerciseComparisonCalculator.compareExercise(curUp, prev)
+        assertEquals(ProgressTrend.UP, upResult.trend)
+        assertEquals(95.0, upResult.volumeDelta!!, 0.01)
+        assertEquals(95.0, upResult.perSetDeltas[0].volumeDelta!!, 0.01)
+
+        val curDown = listOf(
+            SetData(weightKg = 50.0, reps = 6, extraSegments = listOf(SetSegment(40.0, 2))) // 380
+        )
+        val downResult = ExerciseComparisonCalculator.compareExercise(curDown, prev)
+        assertEquals(ProgressTrend.DOWN, downResult.trend)
+        assertEquals(-110.0, downResult.volumeDelta!!, 0.01)
+    }
+
+    @Test
+    fun `dynamic bodyweight set and warmup dynamic set behave properly`() {
+        val prev = listOf(
+            SetData(weightKg = null, reps = 8, extraSegments = listOf(SetSegment(null, 3))) // 11 reps
+        )
+        val cur = listOf(
+            SetData(weightKg = null, reps = 5, isWarmup = true, extraSegments = listOf(SetSegment(null, 5))),
+            SetData(weightKg = null, reps = 8, extraSegments = listOf(SetSegment(null, 5))) // 13 reps
+        )
+        val result = ExerciseComparisonCalculator.compareExercise(cur, prev)
+        assertTrue(result.isBodyweight)
+        assertEquals(ProgressTrend.UP, result.trend)
+        assertEquals(2, result.totalRepsDelta)
+        assertEquals(1, result.perSetDeltas.size)
+        assertEquals(2, result.perSetDeltas[0].repsDelta)
     }
 
     @Test

@@ -9,6 +9,8 @@ import com.artem.podhody.data.entity.WeekEntity
 import com.artem.podhody.data.entity.WorkoutBlockEntity
 import com.artem.podhody.data.entity.normalizeExerciseName
 import com.artem.podhody.data.prefs.UserPreferences
+import com.artem.podhody.domain.SetSegmentCodec
+import com.artem.podhody.domain.model.SetSegment
 import kotlinx.coroutines.flow.Flow
 
 class WorkoutRepository(
@@ -133,7 +135,8 @@ class WorkoutRepository(
         exerciseId: Long,
         weightKg: Double?,
         reps: Int,
-        isWarmup: Boolean
+        isWarmup: Boolean,
+        extraSegments: List<SetSegment> = emptyList()
     ): Long {
         val nextOrder = dao.getMaxSetOrder(exerciseId) + 1
         return dao.insertSet(
@@ -142,7 +145,8 @@ class WorkoutRepository(
                 setOrder = nextOrder,
                 weightKg = weightKg,
                 reps = reps.coerceAtLeast(1),
-                isWarmup = isWarmup
+                isWarmup = isWarmup,
+                extraSegments = SetSegmentCodec.encode(extraSegments)
             )
         )
     }
@@ -151,14 +155,16 @@ class WorkoutRepository(
         setId: Long,
         weightKg: Double?,
         reps: Int,
-        isWarmup: Boolean
+        isWarmup: Boolean,
+        extraSegments: List<SetSegment> = emptyList()
     ) {
         val existing = dao.getSetById(setId) ?: return
         dao.updateSet(
             existing.copy(
                 weightKg = weightKg,
                 reps = reps.coerceAtLeast(1),
-                isWarmup = isWarmup
+                isWarmup = isWarmup,
+                extraSegments = SetSegmentCodec.encode(extraSegments)
             )
         )
     }

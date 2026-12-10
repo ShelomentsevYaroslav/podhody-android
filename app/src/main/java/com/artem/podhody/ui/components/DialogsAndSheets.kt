@@ -75,6 +75,7 @@ import com.artem.podhody.domain.ExerciseCatalog
 import com.artem.podhody.domain.Formatters
 import com.artem.podhody.domain.model.ExerciseHistoryPoint
 import com.artem.podhody.domain.model.SetData
+import com.artem.podhody.domain.model.SetSegment
 import com.artem.podhody.ui.theme.BlockAccentColors
 import com.artem.podhody.ui.theme.PodhodyTheme
 import com.artem.podhody.ui.theme.TabularNumberStyle
@@ -123,6 +124,11 @@ fun ConfirmDeleteDialog(
     )
 }
 
+private data class EditableStage(
+    val weightText: String,
+    val repsText: String
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickSetEntrySheet(
@@ -130,10 +136,17 @@ fun QuickSetEntrySheet(
     editingSet: SetData?,
     prefillWeight: Double?,
     prefillReps: Int,
+    prefillExtraSegments: List<SetSegment>,
     previousHintSet: SetData?,
     savedCountInSession: Int,
     onDismiss: () -> Unit,
-    onSave: (weightKg: Double?, reps: Int, isWarmup: Boolean, addAnother: Boolean) -> Unit,
+    onSave: (
+        weightKg: Double?,
+        reps: Int,
+        isWarmup: Boolean,
+        extraSegments: List<SetSegment>,
+        addAnother: Boolean
+    ) -> Unit,
     onDelete: (() -> Unit)?
 ) {
     val colors = PodhodyTheme.colors
@@ -150,6 +163,18 @@ fun QuickSetEntrySheet(
     }
     var isWarmup by remember(editingSet) {
         mutableStateOf(editingSet?.isWarmup ?: false)
+    }
+    var extraStages by remember(editingSet, prefillExtraSegments) {
+        val src = editingSet?.extraSegments ?: prefillExtraSegments
+        mutableStateOf(
+            src.map { seg ->
+                val w = seg.weightKg
+                EditableStage(
+                    weightText = if (w != null && w > 0.0) Formatters.formatWeight(w) else "",
+                    repsText = seg.reps.coerceAtLeast(1).toString()
+                )
+            }
+        )
     }
 
     ModalBottomSheet(
@@ -331,6 +356,229 @@ fun QuickSetEntrySheet(
             val repsValid = parsedReps != null && parsedReps > 0
             val parsedWeight = Formatters.parseWeightInput(weightText)
 
+            // Dynamic drop-set stages
+            if (extraStages.isNotEmpty()) {
+                val previewExtra = extraStages.mapNotNull { st ->
+                    val r = st.repsText.toIntOrNull()
+                    if (r != null && r > 0) {
+                        SetSegment(Formatters.parseWeightInput(st.weightText), r)
+                    } else null
+                }
+                val previewSet = SetData(
+                    weightKg = parsedWeight,
+                    reps = (parsedReps ?: 0).coerceAtLeast(1),
+                    isWarmup = isWarmup,
+                    extraSegments = previewExtra
+                )
+                val previewText = buildString {
+                    append("Динамический: ")
+                    append(Formatters.formatSetShort(previewSet))
+                    if (previewSet.volume > 0.5) {
+                        append(" · ")
+                        append(Formatters.formatVolumeKg(previewSet.volume))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.primaryAccent.copy(alpha = 0.12f))
+                        .border(1.dp, colors.primaryAccent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = previewText,
+                        style = TabularNumberStyle.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primaryAccent
+                        )
+                    )
+                }
+
+                extraStages.forEachIndexed { idx, stage ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.exerciseSurface)
+                            .border(1.dp, colors.blockBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Сброс · ступень ${idx + 2}",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            IconButton(
+                                onClick = {
+                                    extraStages = extraStages.toMutableList().apply { removeAt(idx) }
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "Удалить ступень",
+                                    tint = colors.down,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StepperButton(
+                                label = "-2.5",
+                                onClick = {
+                                    val cur = Formatters.parseWeightInput(stage.weightText) ?: 0.0
+                                    val next = (cur - 2.5).coerceAtLeast(0.0)
+                                    val newText = if (next > 0.0) Formatters.formatWeight(next) else ""
+                                    extraStages = extraStages.toMutableList().apply {
+                                        this[idx] = stage.copy(weightText = newText)
+                                    }
+                                }
+                            )
+                            OutlinedTextField(
+                                value = stage.weightText,
+                                onValueChange = { raw ->
+                                    val clean = Formatters.sanitizeWeightInput(raw)
+                                    extraStages = extraStages.toMutableList().apply {
+                                        this[idx] = stage.copy(weightText = clean)
+                                    }
+                                },
+                                label = { Text("Вес, кг (пусто = б/в)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                textStyle = TabularNumberStyle.copy(fontSize = 15.sp, color = colors.textPrimary),
+                                modifier = Modifier.weight(1f)
+                            )
+                            StepperButton(
+                                label = "+2.5",
+                                onClick = {
+                                    val cur = Formatters.parseWeightInput(stage.weightText) ?: 0.0
+                                    val next = (cur + 2.5).coerceAtMost(Formatters.MAX_WEIGHT_KG)
+                                    extraStages = extraStages.toMutableList().apply {
+                                        this[idx] = stage.copy(weightText = Formatters.formatWeight(next))
+                                    }
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StepperButton(
+                                label = "-1",
+                                onClick = {
+                                    val cur = stage.repsText.toIntOrNull() ?: 1
+                                    val next = (cur - 1).coerceAtLeast(1).toString()
+                                    extraStages = extraStages.toMutableList().apply {
+                                        this[idx] = stage.copy(repsText = next)
+                                    }
+                                }
+                            )
+                            OutlinedTextField(
+                                value = stage.repsText,
+                                onValueChange = { raw ->
+                                    if (raw.all { it.isDigit() } && raw.length <= 3) {
+                                        extraStages = extraStages.toMutableList().apply {
+                                            this[idx] = stage.copy(repsText = raw)
+                                        }
+                                    }
+                                },
+                                label = { Text("Повторения") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = TabularNumberStyle.copy(fontSize = 15.sp, color = colors.textPrimary),
+                                modifier = Modifier.weight(1f)
+                            )
+                            StepperButton(
+                                label = "+1",
+                                onClick = {
+                                    val cur = stage.repsText.toIntOrNull() ?: 0
+                                    val next = (cur + 1).coerceAtMost(999).toString()
+                                    extraStages = extraStages.toMutableList().apply {
+                                        this[idx] = stage.copy(repsText = next)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (extraStages.size < 5) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.exerciseSurface)
+                        .border(1.dp, colors.chipBorder, RoundedCornerShape(10.dp))
+                        .clickable {
+                            val prevWeight = if (extraStages.isEmpty()) {
+                                parsedWeight
+                            } else {
+                                Formatters.parseWeightInput(extraStages.last().weightText)
+                            }
+                            val prevReps = if (extraStages.isEmpty()) {
+                                parsedReps ?: 8
+                            } else {
+                                extraStages.last().repsText.toIntOrNull() ?: 4
+                            }
+                            val suggestedWeight = if (prevWeight != null && prevWeight > 0.0) {
+                                val step = if (prevWeight > 20.0) 5.0 else 2.5
+                                val next = (prevWeight - step).coerceAtLeast(0.0)
+                                if (next > 0.0) Formatters.formatWeight(next) else ""
+                            } else ""
+                            val suggestedReps = if (prevReps <= 4) "2" else "4"
+                            extraStages = extraStages + EditableStage(
+                                weightText = suggestedWeight,
+                                repsText = suggestedReps
+                            )
+                        }
+                        .padding(vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.primaryAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (extraStages.isEmpty()) {
+                            "Добавить сброс (напр. 50×8 + 45×2)"
+                        } else {
+                            "Ещё ступень сброса"
+                        },
+                        color = colors.primaryAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            val parsedExtraSegments = extraStages.map { st ->
+                val r = st.repsText.toIntOrNull() ?: 0
+                SetSegment(Formatters.parseWeightInput(st.weightText), r)
+            }
+            val stagesValid = parsedExtraSegments.all { it.reps > 0 }
+            val allValid = repsValid && stagesValid
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -338,12 +586,12 @@ fun QuickSetEntrySheet(
                 if (editingSet == null) {
                     OutlinedButton(
                         onClick = {
-                            if (repsValid) {
+                            if (allValid) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSave(parsedWeight, parsedReps!!, isWarmup, true)
+                                onSave(parsedWeight, parsedReps!!, isWarmup, parsedExtraSegments, true)
                             }
                         },
-                        enabled = repsValid,
+                        enabled = allValid,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -352,11 +600,11 @@ fun QuickSetEntrySheet(
                 }
                 Button(
                     onClick = {
-                        if (repsValid) {
-                            onSave(parsedWeight, parsedReps!!, isWarmup, false)
+                        if (allValid) {
+                            onSave(parsedWeight, parsedReps!!, isWarmup, parsedExtraSegments, false)
                         }
                     },
-                    enabled = repsValid,
+                    enabled = allValid,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primaryAccent,

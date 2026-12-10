@@ -222,6 +222,7 @@ fun ExerciseCard(
                 SetChip(
                     label = chip.label,
                     isWarmup = chip.isWarmup,
+                    isDynamic = chip.isDynamic,
                     onClick = { onEditSetClick(chip.set) }
                 )
             }
@@ -260,11 +261,16 @@ fun ExerciseCard(
 private fun SetChip(
     label: String,
     isWarmup: Boolean,
+    isDynamic: Boolean,
     onClick: () -> Unit
 ) {
     val colors = PodhodyTheme.colors
     val bg = if (isWarmup) colors.warmupContainer else colors.chipSurface
-    val border = if (isWarmup) colors.warmup.copy(alpha = 0.55f) else colors.chipBorder
+    val border = when {
+        isWarmup -> colors.warmup.copy(alpha = 0.55f)
+        isDynamic -> colors.primaryAccent.copy(alpha = 0.5f)
+        else -> colors.chipBorder
+    }
     val fg = if (isWarmup) colors.warmup else colors.textPrimary
 
     Box(
@@ -360,9 +366,15 @@ private fun PerSetDeltaRow(delta: SetDelta) {
             if (wDelta != null && abs(wDelta) > 0.05) {
                 parts.add("${Formatters.formatSignedWeight(wDelta)} кг")
             }
-            val rDelta = delta.repsDelta
-            if (rDelta != null && rDelta != 0) {
-                parts.add("${Formatters.formatSignedInt(rDelta)} повт")
+            val vDelta = delta.volumeDelta
+            val hasDynamic = delta.current?.isDynamic == true || delta.previous?.isDynamic == true
+            if (hasDynamic && vDelta != null && abs(vDelta) > 0.5) {
+                parts.add("${Formatters.formatSignedVolume(vDelta)} кг объём")
+            } else {
+                val rDelta = delta.repsDelta
+                if (rDelta != null && rDelta != 0) {
+                    parts.add("${Formatters.formatSignedInt(rDelta)} повт")
+                }
             }
             val txt = if (parts.isEmpty()) "=" else parts.joinToString(", ")
             val col: Color = when (delta.trend) {

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.artem.podhody.data.entity.WeekEntity
 import com.artem.podhody.domain.Formatters
 import com.artem.podhody.domain.model.SetData
+import com.artem.podhody.domain.model.SetSegment
 import com.artem.podhody.ui.components.AddEditBlockDialog
 import com.artem.podhody.ui.components.AddEditExerciseDialog
 import com.artem.podhody.ui.components.BlockEmptyRow
@@ -93,6 +94,7 @@ private data class SetEntrySheetTarget(
     val editingSet: SetData?,
     val prefillWeight: Double?,
     val prefillReps: Int,
+    val prefillExtraSegments: List<SetSegment>,
     val previousWorkingSets: List<SetData>,
     val workingSetsSoFar: Int,
     val previousHintSet: SetData?,
@@ -272,6 +274,9 @@ fun WeekSheetScreen(
                                                     ?: prevHint?.reps
                                                     ?: prevSets.firstOrNull()?.reps
                                                     ?: 10,
+                                                prefillExtraSegments = lastSet?.extraSegments
+                                                    ?: prevHint?.extraSegments
+                                                    ?: emptyList(),
                                                 previousWorkingSets = prevSets,
                                                 workingSetsSoFar = workingCount,
                                                 previousHintSet = prevHint,
@@ -292,6 +297,7 @@ fun WeekSheetScreen(
                                                 editingSet = set,
                                                 prefillWeight = set.weightKg,
                                                 prefillReps = set.reps,
+                                                prefillExtraSegments = set.extraSegments,
                                                 previousWorkingSets = prevSets,
                                                 workingSetsSoFar = workingIdx.coerceAtLeast(0),
                                                 previousHintSet = prevHint,
@@ -410,16 +416,17 @@ fun WeekSheetScreen(
             editingSet = target.editingSet,
             prefillWeight = target.prefillWeight,
             prefillReps = target.prefillReps,
+            prefillExtraSegments = target.prefillExtraSegments,
             previousHintSet = target.previousHintSet,
             savedCountInSession = target.savedCountInSession,
             onDismiss = { setEntryTarget = null },
-            onSave = { weightKg, reps, isWarmup, addAnother ->
+            onSave = { weightKg, reps, isWarmup, extraSegments, addAnother ->
                 val editing = target.editingSet
                 if (editing != null) {
-                    viewModel.updateSet(editing.id, weightKg, reps, isWarmup)
+                    viewModel.updateSet(editing.id, weightKg, reps, isWarmup, extraSegments)
                     setEntryTarget = null
                 } else {
-                    viewModel.addSet(target.exerciseId, weightKg, reps, isWarmup)
+                    viewModel.addSet(target.exerciseId, weightKg, reps, isWarmup, extraSegments)
                     if (addAnother) {
                         val nextWorkingIdx = target.workingSetsSoFar + (if (isWarmup) 0 else 1)
                         val nextHint = target.previousWorkingSets.getOrNull(nextWorkingIdx)
@@ -427,6 +434,7 @@ fun WeekSheetScreen(
                             editingSet = null,
                             prefillWeight = weightKg,
                             prefillReps = reps,
+                            prefillExtraSegments = extraSegments,
                             workingSetsSoFar = nextWorkingIdx,
                             previousHintSet = nextHint,
                             savedCountInSession = target.savedCountInSession + 1

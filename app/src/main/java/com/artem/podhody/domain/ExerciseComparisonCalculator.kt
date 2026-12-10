@@ -21,22 +21,20 @@ object ExerciseComparisonCalculator {
         val previousWorking = previousSets.filter { !it.isWarmup && it.reps > 0 }
 
         val allWorking = currentWorking + previousWorking
-        val isBodyweight = allWorking.isNotEmpty() && allWorking.all { (it.weightKg ?: 0.0) <= 0.0 }
+        val isBodyweight = allWorking.isNotEmpty() && allWorking.all { it.maxWeightKg == null }
 
-        val currentVolume = currentWorking.sumOf { (it.weightKg ?: 0.0) * it.reps }
-        val previousVolume = previousWorking.sumOf { (it.weightKg ?: 0.0) * it.reps }
-        val currentTotalReps = currentWorking.sumOf { it.reps }
-        val previousTotalReps = previousWorking.sumOf { it.reps }
-        val currentBestReps = currentWorking.maxOfOrNull { it.reps } ?: 0
-        val previousBestReps = previousWorking.maxOfOrNull { it.reps } ?: 0
+        val currentVolume = currentWorking.sumOf { it.volume }
+        val previousVolume = previousWorking.sumOf { it.volume }
+        val currentTotalReps = currentWorking.sumOf { it.totalReps }
+        val previousTotalReps = previousWorking.sumOf { it.totalReps }
+        val currentBestReps = currentWorking.maxOfOrNull { it.totalReps } ?: 0
+        val previousBestReps = previousWorking.maxOfOrNull { it.totalReps } ?: 0
 
         val currentMaxWeight = currentWorking
-            .mapNotNull { it.weightKg }
-            .filter { it > 0.0 }
+            .mapNotNull { it.maxWeightKg }
             .maxOrNull()
         val previousMaxWeight = previousWorking
-            .mapNotNull { it.weightKg }
-            .filter { it > 0.0 }
+            .mapNotNull { it.maxWeightKg }
             .maxOrNull()
 
         if (currentWorking.isEmpty() && previousWorking.isEmpty()) {
@@ -237,29 +235,74 @@ object ExerciseComparisonCalculator {
             val prev = previousWorking.getOrNull(i)
             when {
                 cur != null && prev != null -> {
-                    val curW = cur.weightKg ?: 0.0
-                    val prevW = prev.weightKg ?: 0.0
-                    val wDelta = curW - prevW
-                    val rDelta = cur.reps - prev.reps
-                    val wChanged = abs(wDelta) > WEIGHT_EPSILON
-                    val rChanged = rDelta != 0
+                    if (!cur.isDynamic && !prev.isDynamic) {
+                        val curW = cur.weightKg ?: 0.0
+                        val prevW = prev.weightKg ?: 0.0
+                        val wDelta = curW - prevW
+                        val rDelta = cur.reps - prev.reps
+                        val wChanged = abs(wDelta) > WEIGHT_EPSILON
+                        val rChanged = rDelta != 0
 
-                    val trend = when {
-                        !wChanged && !rChanged -> ProgressTrend.SAME
-                        (wDelta > WEIGHT_EPSILON && rDelta >= 0) ||
-                            (wDelta >= -WEIGHT_EPSILON && rDelta > 0) -> ProgressTrend.UP
-                        (wDelta > WEIGHT_EPSILON && rDelta < 0) ||
-                            (wDelta < -WEIGHT_EPSILON && rDelta > 0) -> ProgressTrend.MIXED
-                        else -> ProgressTrend.DOWN
+                        val trend = when {
+                            !wChanged && !rChanged -> ProgressTrend.SAME
+                            (wDelta > WEIGHT_EPSILON && rDelta >= 0) ||
+                                (wDelta >= -WEIGHT_EPSILON && rDelta > 0) -> ProgressTrend.UP
+                            (wDelta > WEIGHT_EPSILON && rDelta < 0) ||
+                                (wDelta < -WEIGHT_EPSILON && rDelta > 0) -> ProgressTrend.MIXED
+                            else -> ProgressTrend.DOWN
+                        }
+                        SetDelta(
+                            index = i + 1,
+                            current = cur,
+                            previous = prev,
+                            weightDelta = if (cur.weightKg != null || prev.weightKg != null) wDelta else null,
+                            repsDelta = rDelta,
+                            volumeDelta = null,
+                            trend = trend
+                        )
+                    } else if (cur.maxWeightKg == null && prev.maxWeightKg == null) {
+                        val rDelta = cur.totalReps - prev.totalReps
+                        val trend = when {
+                            rDelta > 0 -> ProgressTrend.UP
+                            rDelta < 0 -> ProgressTrend.DOWN
+                            else -> ProgressTrend.SAME
+                        }
+                        SetDelta(
+                            index = i + 1,
+                            current = cur,
+                            previous = prev,
+                            weightDelta = null,
+                            repsDelta = rDelta,
+                            volumeDelta = null,
+                            trend = trend
+                        )
+                    } else {
+                        val curMax = cur.maxWeightKg ?: 0.0
+                        val prevMax = prev.maxWeightKg ?: 0.0
+                        val wDelta = curMax - prevMax
+                        val vDelta = cur.volume - prev.volume
+                        val rDelta = cur.totalReps - prev.totalReps
+                        val wChanged = abs(wDelta) > WEIGHT_EPSILON
+                        val vChanged = abs(vDelta) > VOLUME_EPSILON
+
+                        val trend = when {
+                            !wChanged && !vChanged -> ProgressTrend.SAME
+                            wDelta > WEIGHT_EPSILON && vDelta >= -VOLUME_EPSILON -> ProgressTrend.UP
+                            wDelta >= -WEIGHT_EPSILON && vDelta > VOLUME_EPSILON -> ProgressTrend.UP
+                            (wDelta > WEIGHT_EPSILON && vDelta < -VOLUME_EPSILON) ||
+                                (wDelta < -WEIGHT_EPSILON && vDelta > VOLUME_EPSILON) -> ProgressTrend.MIXED
+                            else -> ProgressTrend.DOWN
+                        }
+                        SetDelta(
+                            index = i + 1,
+                            current = cur,
+                            previous = prev,
+                            weightDelta = wDelta,
+                            repsDelta = rDelta,
+                            volumeDelta = vDelta,
+                            trend = trend
+                        )
                     }
-                    SetDelta(
-                        index = i + 1,
-                        current = cur,
-                        previous = prev,
-                        weightDelta = if (cur.weightKg != null || prev.weightKg != null) wDelta else null,
-                        repsDelta = rDelta,
-                        trend = trend
-                    )
                 }
                 cur != null && prev == null -> SetDelta(
                     index = i + 1,

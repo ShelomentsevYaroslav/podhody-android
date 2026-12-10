@@ -1,5 +1,6 @@
 package com.artem.podhody.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -75,5 +76,6 @@ data class SetEntryEntity(
     val setOrder: Int,
     val weightKg: Double?,
     val reps: Int,
-    val isWarmup: Boolean = false
+    val isWarmup: Boolean = false,
+    @ColumnInfo(defaultValue = "") val extraSegments: String = ""
 )

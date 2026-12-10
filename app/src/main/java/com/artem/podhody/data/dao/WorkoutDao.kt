@@ -21,7 +21,8 @@ data class PreviousWeekSetRow(
     val setOrder: Int,
     val weightKg: Double?,
     val reps: Int,
-    val isWarmup: Boolean
+    val isWarmup: Boolean,
+    val extraSegments: String
 )
 
 data class HistorySetRow(
@@ -34,7 +35,8 @@ data class HistorySetRow(
     val setOrder: Int,
     val weightKg: Double?,
     val reps: Int,
-    val isWarmup: Boolean
+    val isWarmup: Boolean,
+    val extraSegments: String
 )
 
 @Dao
@@ -95,7 +97,8 @@ interface WorkoutDao {
         """
         SELECT w.id AS weekId, w.weekNumber AS weekNumber, e.canonicalKey AS canonicalKey,
                e.id AS exerciseId, s.id AS setId, s.setOrder AS setOrder,
-               s.weightKg AS weightKg, s.reps AS reps, s.isWarmup AS isWarmup
+               s.weightKg AS weightKg, s.reps AS reps, s.isWarmup AS isWarmup,
+               s.extraSegments AS extraSegments
         FROM set_entries s
         INNER JOIN exercises e ON s.exerciseId = e.id
         INNER JOIN workout_blocks b ON e.blockId = b.id
@@ -111,7 +114,8 @@ interface WorkoutDao {
         SELECT w.id AS weekId, w.weekNumber AS weekNumber, w.title AS weekTitle,
                w.createdAtMillis AS createdAtMillis, e.id AS exerciseId,
                s.id AS setId, s.setOrder AS setOrder,
-               s.weightKg AS weightKg, s.reps AS reps, s.isWarmup AS isWarmup
+               s.weightKg AS weightKg, s.reps AS reps, s.isWarmup AS isWarmup,
+               s.extraSegments AS extraSegments
         FROM set_entries s
         INNER JOIN exercises e ON s.exerciseId = e.id
         INNER JOIN workout_blocks b ON e.blockId = b.id
@@ -286,7 +290,12 @@ interface WorkoutDao {
             createdW1 to createdW2
         }
 
-        data class SampleSet(val weight: Double?, val reps: Int, val warmup: Boolean = false)
+        data class SampleSet(
+            val weight: Double?,
+            val reps: Int,
+            val warmup: Boolean = false,
+            val extraSegments: String = ""
+        )
         data class SampleExercise(
             val name: String,
             val w1Sets: List<SampleSet>,
@@ -323,12 +332,12 @@ interface WorkoutDao {
                         w1Sets = listOf(
                             SampleSet(26.0, 10),
                             SampleSet(26.0, 10),
-                            SampleSet(26.0, 9)
+                            SampleSet(26.0, 9, extraSegments = "20:3")
                         ),
                         w2Sets = listOf(
                             SampleSet(28.0, 10),
                             SampleSet(28.0, 9),
-                            SampleSet(26.0, 10)
+                            SampleSet(26.0, 10, extraSegments = "20:4")
                         )
                     ),
                     SampleExercise(
@@ -419,10 +428,28 @@ interface WorkoutDao {
                 val e2Id = insertExercise(ExerciseEntity(blockId = b2Id, canonicalKey = key, name = ex.name, sortOrder = eIdx))
 
                 ex.w1Sets.forEachIndexed { sIdx, s ->
-                    insertSet(SetEntryEntity(exerciseId = e1Id, setOrder = sIdx, weightKg = s.weight, reps = s.reps, isWarmup = s.warmup))
+                    insertSet(
+                        SetEntryEntity(
+                            exerciseId = e1Id,
+                            setOrder = sIdx,
+                            weightKg = s.weight,
+                            reps = s.reps,
+                            isWarmup = s.warmup,
+                            extraSegments = s.extraSegments
+                        )
+                    )
                 }
                 ex.w2Sets.forEachIndexed { sIdx, s ->
-                    insertSet(SetEntryEntity(exerciseId = e2Id, setOrder = sIdx, weightKg = s.weight, reps = s.reps, isWarmup = s.warmup))
+                    insertSet(
+                        SetEntryEntity(
+                            exerciseId = e2Id,
+                            setOrder = sIdx,
+                            weightKg = s.weight,
+                            reps = s.reps,
+                            isWarmup = s.warmup,
+                            extraSegments = s.extraSegments
+                        )
+                    )
                 }
             }
         }
