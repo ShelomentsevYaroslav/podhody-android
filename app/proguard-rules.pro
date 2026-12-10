@@ -1,0 +1,2 @@
+-keep class com.artem.podhody.data.dao.** { *; }
+-keep class com.artem.podhody.data.entity.** { *; }
